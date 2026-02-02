@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control Financiero Farmacia</title>
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#121212">
+<link rel="stylesheet" href="styles.css">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf/dist/jspdf.umd.min.js"></script>
+</head>
+
+<body>
+
+<!-- PANTALLA PIN -->
+<div id="pinScreen" class="container">
+  <div class="card">
+    <h2>Acceso seguro</h2>
+    <input type="password" id="pinInput" placeholder="Ingresa tu PIN">
+    <button onclick="verificarPIN()">Entrar</button>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="container hidden">
+
+  <!-- REGISTRO DIARIO -->
+  <div class="card">
+    <h2>Registro diario de ventas</h2>
+    <select id="dia">
+      <option>Lunes</option>
+      <option>Martes</option>
+      <option>Miércoles</option>
+      <option>Jueves</option>
+      <option>Viernes</option>
+      <option>Sábado</option>
+      <option>Domingo</option>
+    </select>
+    <input type="number" id="ventaDia" placeholder="Venta del día">
+    <button onclick="guardarVenta()">Guardar día</button>
+    <p id="totalSemana">Total semana: $0</p>
+    <button onclick="cerrarSemana()">Cerrar semana</button>
+  </div>
+
+  <!-- GASTOS -->
+  <div class="card">
+    <h2>Gastos semanales</h2>
+    <input type="number" id="gastoFijo" placeholder="Gastos fijos">
+    <input type="number" id="gastoVariable" placeholder="Gastos variables">
+  </div>
+
+  <!-- DISTRIBUCIÓN -->
+  <div class="card">
+    <h2>Distribución (%)</h2>
+    <input type="number" id="pAhorro" placeholder="% Ahorro">
+    <input type="number" id="pReinvertir" placeholder="% Reinversión">
+    <input type="number" id="pLibre" placeholder="% Libre">
+    <button onclick="analizar()">Analizar</button>
+  </div>
+
+  <!-- RESUMEN -->
+  <div class="card">
+    <h2>Resumen financiero</h2>
+    <p id="resumen"></p>
+    <p id="prediccion"></p>
+  </div>
+
+  <!-- META -->
+  <div class="card">
+    <h2>Meta financiera</h2>
+    <input type="number" id="meta" placeholder="Monto de la meta">
+    <p id="estadoMeta"></p>
+  </div>
+
+  <!-- GRÁFICA -->
+  <div class="card">
+    <h2>Comparación gráfica</h2>
+    <canvas id="grafica"></canvas>
+  </div>
+
+  <!-- EXPORTAR / BACKUP -->
+  <div class="card">
+    <h2>Exportar y respaldo</h2>
+    <button onclick="exportarExcel()">Exportar Excel</button>
+    <button onclick="exportarPDF()">Exportar PDF</button>
+    <button onclick="backupLocal()">Backup local</button>
+  </div>
+
+  <!-- ADMIN -->
+  <div class="card">
+    <h2>Administración</h2>
+    <button class="danger" onclick="borrarTodo()">Borrar todos los datos</button>
+  </div>
+
+</div>
+
+<script>
+/* ================= SEGURIDAD ================= */
+const PIN = "1234"; // CAMBIA ESTE PIN
+
+function verificarPIN(){
+  if(document.getElementById("pinInput").value === PIN){
+    document.getElementById("pinScreen").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+  } else {
+    alert("PIN incorrecto");
+  }
+}
+
+/* ================= DATOS ================= */
+let semana = JSON.parse(localStorage.getItem("semana")) || [];
+let historico = JSON.parse(localStorage.getItem("historico")) || [];
+
+const resumen = document.getElementById("resumen");
+const prediccion = document.getElementById("prediccion");
+const estadoMeta = document.getElementById("estadoMeta");
+
+/* ================= FUNCIONES ================= */
+function guardarVenta(){
+  const monto = Number(document.getElementById("ventaDia").value);
+  if(!monto || monto <= 0) return alert("Ingresa una venta válida");
+
+  semana.push({ dia: dia.value, monto });
+  localStorage.setItem("semana", JSON.stringify(semana));
+  actualizarSemana();
+}
+
+function actualizarSemana(){
+  const total = semana.reduce((a,b)=>a+b.monto,0);
+  totalSemana.innerText = "Total semana: $" + total;
+}
+
+function cerrarSemana(){
+  if(semana.length === 0) return alert("No hay datos que cerrar");
+  historico.push([...semana]);
+  localStorage.setItem("historico", JSON.stringify(historico));
+  semana = [];
+  localStorage.removeItem("semana");
+  actualizarSemana();
+  alert("Semana cerrada correctamente");
+}
+
+function analizar(){
+  const ingresos = semana.reduce((a,b)=>a+b.monto,0);
+  const gastos = Number(gastoFijo.value||0) + Number(gastoVariable.value||0);
+  const neto = ingresos - gastos;
+
+  const ahorro = neto * (pAhorro.value/100 || 0);
+  const reinvertir = neto * (pReinvertir.value/100 || 0);
+  const libre = neto * (pLibre.value/100 || 0);
+
+  resumen.innerHTML = `
+    Ingresos: $${ingresos}<br>
+    Gastos: $${gastos}<br>
+    Neto: $${neto}<br><br>
+    Ahorro: $${ahorro.toFixed(2)}<br>
+    Reinversión: $${reinvertir.toFixed(2)}<br>
+    Libre: $${libre.toFixed(2)}
+  `;
+
+  prediccion.innerHTML = `
+    Predicción 1 mes: $${(ahorro*4).toFixed(2)}<br>
+    Predicción 3 meses: $${(ahorro*12).toFixed(2)}
+  `;
+
+  if(meta.value){
+    estadoMeta.innerText = (ahorro*4 >= meta.value)
+      ? "Meta alcanzable en 1 mes"
+      : "Meta aún no alcanzable";
+  }
+
+  dibujarGrafica(ingresos, gastos, ahorro);
+}
+
+function dibujarGrafica(i,g,a){
+  const ctx = grafica.getContext("2d");
+  if(window.chart) window.chart.destroy();
+  window.chart = new Chart(ctx,{
+    type:"bar",
+    data:{
+      labels:["Ingresos","Gastos","Ahorro"],
+      datasets:[{ data:[i,g,a] }]
+    }
+  });
+}
+
+/* ================= EXPORTAR ================= */
+function exportarExcel(){
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(semana);
+  XLSX.utils.book_append_sheet(wb, ws, "Semana");
+  XLSX.writeFile(wb, "finanzas.xlsx");
+}
+
+function exportarPDF(){
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF();
+  pdf.text(resumen.innerText, 10, 10);
+  pdf.save("finanzas.pdf");
+}
+
+function backupLocal(){
+  const data = { semana, historico };
+  const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "backup_finanzas.json";
+  a.click();
+}
+
+/* ================= BORRAR ================= */
+function borrarTodo(){
+  if(!confirm("Esto eliminará TODOS los datos")) return;
+  localStorage.clear();
+  semana = [];
+  historico = [];
+  actualizarSemana();
+  resumen.innerText = "";
+  prediccion.innerText = "";
+  estadoMeta.innerText = "";
+  if(window.chart) window.chart.destroy();
+}
+
+/* ================= PWA ================= */
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js");
+}
+
+actualizarSemana();
+</script>
+
+</body>
+</html>
